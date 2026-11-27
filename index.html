@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f4f1ea" id="meta-theme-color" />
+  <meta name="description" content="Dashboard de observabilidad en tiempo real de la plataforma conversacional PC 3.5." />
+  <title>PC 3.5 // Monitor en Tiempo Real</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("pc35-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="tag-pill">PC 3.5 // TELEMETRÍA</span>
+      <h1>Monitor Conversacional IA</h1>
+    </div>
+    <nav class="topbar-nav" aria-label="Secciones del monitor">
+      <a class="nav-link" href="#kpis">Indicadores</a>
+      <a class="nav-link" href="#actividad">Actividad</a>
+      <a class="nav-link" href="#temas">Temas</a>
+      <a class="nav-link" href="#stream">Stream</a>
+      <a class="nav-link" href="#conversaciones">Conversaciones</a>
+    </nav>
+    <div class="header-actions">
+      <div id="ws-badge" class="ws-badge offline" title="Estado de conexión WebSocket AWS">
+        <span class="pulse-dot"></span>
+        <span id="ws-status-text">CONECTANDO WS...</span>
+      </div>
+      <button id="btn-theme" class="btn-brutal theme" type="button" title="Tema: Automático (según sistema)" aria-label="Cambiar tema">
+        AUTO
+      </button>
+      <button id="btn-refresh" class="btn-brutal primary" type="button">↻ Actualizar</button>
+      <a class="btn-brutal secondary" href="https://neffex010.github.io/pc35-chat/" target="_blank" rel="noopener">Abrir Chat ↗</a>
+    </div>
+  </header>
+
+  <main class="bento-grid">
+    <!-- KPIs -->
+    <section class="bento-card span-12 kpi-section" id="kpis">
+      <div class="card-head">
+        <h2>Indicadores Globales (RDS MySQL)</h2>
+        <span id="last-sync" class="mono-meta">Sincronizando...</span>
+      </div>
+      <div id="kpi-grid" class="kpi-grid">
+        <div class="kpi-box bg-yellow">
+          <span class="kpi-label">Cargando métricas...</span>
+          <strong class="kpi-val">--</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- Actividad 24h -->
+    <section class="bento-card span-7" id="actividad">
+      <div class="card-head">
+        <h2>Actividad Últimas 24 Horas</h2>
+        <span class="badge-mini">UTC</span>
+      </div>
+      <div id="activity-chart" class="bar-chart">
+        <p class="empty-msg">Sin datos de actividad recientes.</p>
+      </div>
+    </section>
+
+    <!-- Distribución por Temas -->
+    <section class="bento-card span-5" id="temas">
+      <div class="card-head">
+        <h2>Distribución por Tema</h2>
+        <span class="badge-mini">TOPICS</span>
+      </div>
+      <div id="topics-list" class="topics-list">
+        <p class="empty-msg">Cargando temas...</p>
+      </div>
+    </section>
+
+    <!-- Feed WebSocket en Vivo -->
+    <section class="bento-card span-5 feed-card" id="stream">
+      <div class="card-head">
+        <h2>Stream WebSocket en Vivo</h2>
+        <button id="btn-clear-feed" class="btn-mini" type="button">Limpiar</button>
+      </div>
+      <p class="sub-note">Endpoint: <code>wss://26ko2hchu5...amazonaws.com/prod</code></p>
+      <ul id="ws-feed" class="ws-feed">
+        <li class="feed-item info">Esperando eventos en tiempo real desde n8n Cloud...</li>
+      </ul>
+    </section>
+
+    <!-- Conversaciones Recientes -->
+    <section class="bento-card span-7" id="conversaciones">
+      <div class="card-head wrap-head">
+        <h2>Conversaciones Recientes</h2>
+        <div class="filters">
+          <select id="filter-tema" aria-label="Filtrar por tema">
+            <option value="">Todos los temas</option>
+          </select>
+          <button id="btn-apply-filter" class="btn-mini" type="button">Filtrar</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="brutal-table">
+          <thead>
+            <tr>
+              <th>Título / ID</th>
+              <th>Tema</th>
+              <th>Estado</th>
+              <th>Mensajes</th>
+              <th>Actualizada (UTC)</th>
+              <th>Detalle</th>
+            </tr>
+          </thead>
+          <tbody id="conversations-body">
+            <tr><td colspan="6" class="empty-msg">Cargando conversaciones...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p class="footer-line">
+      <span class="footer-strong">Luis Enrique</span>
+      <span class="footer-sep" aria-hidden="true">/</span>
+      <span>Práctica 3.5 — Monitor en Tiempo Real</span>
+      <span class="footer-sep" aria-hidden="true">/</span>
+      <span>Inteligencia Artificial</span>
+      <!-- Enlace al repositorio: agregar cuando el repo del monitor esté publicado.
+      <span class="footer-sep" aria-hidden="true">/</span>
+      <a class="footer-link" href="URL_DEL_REPOSITORIO" target="_blank" rel="noopener">Repositorio ↗</a>
+      -->
+    </p>
+  </footer>
+
+  <!-- Modal Inspección de Mensajes -->
+  <dialog id="msg-modal" class="brutal-modal">
+    <div class="modal-header">
+      <div>
+        <span class="badge-mini">INSPECTOR DE HILO</span>
+        <h3 id="modal-title">Mensajes</h3>
+      </div>
+      <button id="btn-close-modal" class="btn-mini" type="button">✕ Cerrar</button>
+    </div>
+    <div id="modal-messages" class="modal-body"></div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

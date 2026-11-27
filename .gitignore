@@ -1,0 +1,22 @@
+# Sistema operativo
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editores
+.vscode/
+.idea/
+*.swp
+
+# Dependencias y artefactos (si se usan herramientas como npx serve)
+node_modules/
+dist/
+
+# Credenciales y secretos
+.env
+*.env
+credentials.json
+*.pem
+
+# Logs
+*.log

@@ -91,6 +91,38 @@ function formatLabel(key) {
   return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/**
+ * Convierte un timestamp de la API (UTC) a la hora local del navegador.
+ * Acepta ISO con zona ("...Z", "...-06:00") o fechas ingenuas de MySQL
+ * ("YYYY-MM-DD HH:mm:ss"), que se interpretan como UTC.
+ */
+function formatLocal(ts) {
+  if (ts === null || ts === undefined || ts === "") return "—";
+
+  let raw = String(ts).trim();
+  if (!raw) return "—";
+
+  // Normaliza fracciones de segundo a milisegundos.
+  raw = raw.replace(/(\.\d{3})\d+/, "$1");
+
+  // Fecha sin hora: se asume medianoche UTC.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) raw += "T00:00:00";
+
+  // Sin zona horaria explícita, la API entrega UTC.
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
+    raw = raw.replace(" ", "T") + "Z";
+  }
+
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return "—";
+
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  );
+}
+
 function pushFeed(text, isLive = false) {
   const feed = document.getElementById("ws-feed");
   const placeholder = feed.querySelector(".info");
@@ -229,7 +261,7 @@ async function fetchConversations() {
       const tema = c.tema_nombre || c.tema || c.tema_clave || "-";
       const estado = c.estado || "activa";
       const msgs = c.total_mensajes ?? c.mensajes ?? "-";
-      const fecha = String(c.actualizada_en || c.creada_en || "").replace("T", " ").slice(0, 19);
+      const fecha = formatLocal(c.actualizada_en || c.creada_en);
 
       return `
         <tr>
@@ -238,7 +270,7 @@ async function fetchConversations() {
           <td><span class="status-chip ${esc(estado)}">${esc(estado)}</span></td>
           <td><strong>${esc(msgs)}</strong></td>
           <td><code>${esc(fecha)}</code></td>
-          <td><button class="btn-mini" type="button" onclick="openConversation('${esc(id)}', '${esc(titulo)}')">Ver</button></td>
+          <td><button class="btn-mini" type="button" data-conv-id="${esc(id)}" data-conv-title="${esc(titulo)}">Ver</button></td>
         </tr>
       `;
     })
@@ -269,7 +301,7 @@ window.openConversation = async function (convId, titulo) {
         <div class="msg-bubble ${esc(m.rol)}">
           <div class="msg-meta">
             <span>${esc((m.rol || "").toUpperCase())} (${esc(m.estado || "completado")})</span>
-            <span>${esc(String(m.creado_en || "").replace("T", " ").slice(0, 19))}</span>
+            <span>${esc(formatLocal(m.creado_en))}</span>
           </div>
           <div>${esc(m.contenido)}</div>
         </div>
@@ -354,6 +386,13 @@ document.getElementById("btn-clear-feed").addEventListener("click", () => {
 });
 document.getElementById("btn-close-modal").addEventListener("click", () => {
   document.getElementById("msg-modal").close();
+});
+
+// Delegación de eventos: evita interpolar títulos en un onclick inline.
+document.getElementById("conversations-body").addEventListener("click", (event) => {
+  const btn = event.target.closest("button[data-conv-id]");
+  if (!btn) return;
+  openConversation(btn.dataset.convId, btn.dataset.convTitle);
 });
 
 if (themeBtn) {

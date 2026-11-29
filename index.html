@@ -66,7 +66,7 @@
     <!-- Actividad 24h -->
     <section class="bento-card span-7" id="actividad">
       <div class="card-head">
-        <h2>Actividad Últimas 24 Horas</h2>
+        <h2>Actividad Reciente</h2>
         <span class="badge-mini">UTC</span>
       </div>
       <div id="activity-chart" class="bar-chart">
@@ -91,7 +91,7 @@
         <h2>Stream WebSocket en Vivo</h2>
         <button id="btn-clear-feed" class="btn-mini" type="button">Limpiar</button>
       </div>
-      <p class="sub-note">Endpoint: <code>wss://26ko2hchu5...amazonaws.com/prod</code></p>
+      <p class="sub-note">Endpoint: <code>wss://26ko2hchu5...amazonaws.com/prod</code> · Clic en evento para abrir hilo</p>
       <ul id="ws-feed" class="ws-feed">
         <li class="feed-item info">Esperando eventos en tiempo real desde n8n Cloud...</li>
       </ul>
@@ -102,8 +102,14 @@
       <div class="card-head wrap-head">
         <h2>Conversaciones Recientes</h2>
         <div class="filters">
+          <input id="search-conv" class="search-input" type="search" placeholder="Buscar título o ID..." aria-label="Buscar conversación" />
           <select id="filter-tema" aria-label="Filtrar por tema">
             <option value="">Todos los temas</option>
+          </select>
+          <select id="filter-estado" aria-label="Filtrar por estado">
+            <option value="">Todos los estados</option>
+            <option value="activa">Activas</option>
+            <option value="archivada">Archivadas</option>
           </select>
           <button id="btn-apply-filter" class="btn-mini" type="button">Filtrar</button>
         </div>
@@ -135,21 +141,25 @@
       <span>Práctica 3.5 — Monitor en Tiempo Real</span>
       <span class="footer-sep" aria-hidden="true">/</span>
       <span>Inteligencia Artificial</span>
-      <!-- Enlace al repositorio: agregar cuando el repo del monitor esté publicado.
       <span class="footer-sep" aria-hidden="true">/</span>
-      <a class="footer-link" href="URL_DEL_REPOSITORIO" target="_blank" rel="noopener">Repositorio ↗</a>
-      -->
+      <a class="footer-link" href="https://github.com/Neffex010/pc35-monitor" target="_blank" rel="noopener">Repositorio ↗</a>
     </p>
   </footer>
 
   <!-- Modal Inspección de Mensajes -->
   <dialog id="msg-modal" class="brutal-modal">
     <div class="modal-header">
-      <div>
-        <span class="badge-mini">INSPECTOR DE HILO</span>
+      <div class="modal-title-wrap">
+        <div class="modal-badges">
+          <span class="badge-mini">INSPECTOR DE HILO</span>
+          <code id="modal-conv-id" class="modal-uuid"></code>
+        </div>
         <h3 id="modal-title">Mensajes</h3>
       </div>
-      <button id="btn-close-modal" class="btn-mini" type="button">✕ Cerrar</button>
+      <div class="modal-actions">
+        <button id="btn-copy-id" class="btn-mini" type="button" title="Copiar UUID completo">Copiar ID</button>
+        <button id="btn-close-modal" class="btn-mini" type="button">✕ Cerrar</button>
+      </div>
     </div>
     <div id="modal-messages" class="modal-body"></div>
   </dialog>

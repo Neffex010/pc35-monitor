@@ -4,9 +4,12 @@ const WS_URL = "wss://26ko2hchu5.execute-api.us-east-1.amazonaws.com/prod";
 const KPI_COLORS = ["bg-yellow", "bg-cyan", "bg-lime", "bg-pink", "bg-orange"];
 const THEME_STORAGE_KEY = "pc35-theme";
 const THEME_COLORS = { light: "#f4f1ea", dark: "#1d2029" };
+
 let socket = null;
 let heartbeatTimer = null;
 let refreshDebounce = null;
+let allConversations = [];
+let currentModalConvId = "";
 
 /* ==========================================================================
 TEMA CLARO / OSCURO / AUTOMÁTICO
@@ -78,7 +81,9 @@ function cycleTheme() {
   applyTheme(next);
 }
 
-
+/* ==========================================================================
+UTILIDADES DE FORMATO Y SANITIZACIÓN
+========================================================================== */
 function esc(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -91,24 +96,15 @@ function formatLabel(key) {
   return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/**
- * Convierte un timestamp de la API (UTC) a la hora local del navegador.
- * Acepta ISO con zona ("...Z", "...-06:00") o fechas ingenuas de MySQL
- * ("YYYY-MM-DD HH:mm:ss"), que se interpretan como UTC.
- */
 function formatLocal(ts) {
   if (ts === null || ts === undefined || ts === "") return "—";
 
   let raw = String(ts).trim();
   if (!raw) return "—";
 
-  // Normaliza fracciones de segundo a milisegundos.
   raw = raw.replace(/(\.\d{3})\d+/, "$1");
-
-  // Fecha sin hora: se asume medianoche UTC.
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) raw += "T00:00:00";
 
-  // Sin zona horaria explícita, la API entrega UTC.
   if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
     raw = raw.replace(" ", "T") + "Z";
   }
@@ -123,22 +119,77 @@ function formatLocal(ts) {
   );
 }
 
-function pushFeed(text, isLive = false) {
+function formatRichText(raw) {
+  const escaped = esc(String(raw ?? ""));
+  return escaped
+    .split("```")
+    .map((segment, index) => {
+      if (index % 2 === 1) return renderCodeBlock(segment);
+      return formatInlineMarkup(segment);
+    })
+    .join("");
+}
+
+function formatInlineMarkup(segment) {
+  return segment
+    .split(/`([^`\n]+)`/)
+    .map((part, index) => {
+      if (index % 2 === 1) return `<code class="msg-inline-code">${part}</code>`;
+      return part.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+    })
+    .join("");
+}
+
+function renderCodeBlock(segment) {
+  const clean = segment.replace(/^\n+/, "").replace(/\n+$/, "");
+  const firstBreak = clean.indexOf("\n");
+  let lang = "code";
+  let code = clean;
+  if (firstBreak !== -1) {
+    const candidate = clean.slice(0, firstBreak).trim();
+    if (/^[a-z0-9+#._-]{1,20}$/i.test(candidate)) {
+      lang = candidate;
+      code = clean.slice(firstBreak + 1);
+    }
+  } else if (/^[a-z0-9+#._-]{1,20}$/i.test(clean.trim())) {
+    lang = clean.trim();
+    code = "";
+  }
+  return `<pre class="msg-code"><span class="msg-code-lang">${lang}</span><code>${code}</code></pre>`;
+}
+
+/* ==========================================================================
+FEED WEBSOCKET EN VIVO (CLICABLE)
+========================================================================== */
+function pushFeed(text, isLive = false, convId = "") {
   const feed = document.getElementById("ws-feed");
   const placeholder = feed.querySelector(".info");
   if (placeholder) placeholder.remove();
 
   const li = document.createElement("li");
-  li.className = `feed-item ${isLive ? "live" : ""}`;
+  li.className = `feed-item ${isLive ? "live" : ""} ${convId ? "clickable" : ""}`.trim();
   const now = new Date().toLocaleTimeString("es-MX", { hour12: false });
-  li.innerHTML = `<strong>[${now}]</strong> ${esc(text)}`;
-  feed.prepend(li);
+  const suffix = convId ? " ↗" : "";
+  li.innerHTML = `<strong>[${now}]</strong> ${esc(text)}${suffix}`;
 
+  if (convId) {
+    li.title = `Clic para inspeccionar hilo (${convId})`;
+    li.addEventListener("click", () => {
+      const found = allConversations.find((c) => (c.id || c.conversacion_id) === convId);
+      const title = found ? found.titulo : `Hilo ${convId.slice(0, 8)}...`;
+      openConversation(convId, title);
+    });
+  }
+
+  feed.prepend(li);
   while (feed.children.length > 35) {
     feed.removeChild(feed.lastChild);
   }
 }
 
+/* ==========================================================================
+MÉTRICAS, GRÁFICAS Y TABLA DE CONVERSACIONES
+========================================================================== */
 async function fetchStats() {
   const res = await fetch(`${HTTP_API_BASE}/monitor/stats`);
   const data = await res.json();
@@ -167,7 +218,7 @@ async function fetchStats() {
 function renderActivity(rows) {
   const chart = document.getElementById("activity-chart");
   if (!rows.length) {
-    chart.innerHTML = `<p class="empty-msg">Sin actividad registrada en las últimas 24h.</p>`;
+    chart.innerHTML = `<p class="empty-msg">Sin actividad registrada recientemente.</p>`;
     return;
   }
 
@@ -175,8 +226,11 @@ function renderActivity(rows) {
     const keys = Object.keys(r);
     const numKey = keys.find((k) => typeof r[k] === "number") || keys[1] || keys[0];
     const lblKey = keys.find((k) => k !== numKey) || keys[0];
+    const rawLbl = String(r[lblKey] ?? "");
+    const shortLbl = /^\d{4}-\d{2}-\d{2}$/.test(rawLbl) ? rawLbl.slice(5) : rawLbl.slice(-5);
     return {
-      label: String(r[lblKey] ?? "").slice(-5),
+      fullLabel: rawLbl,
+      label: shortLbl,
       val: Number(r[numKey] || 0),
     };
   });
@@ -186,7 +240,7 @@ function renderActivity(rows) {
     .map((p) => {
       const pct = Math.max(Math.round((p.val / maxVal) * 100), 6);
       return `
-        <div class="bar-col" title="${esc(p.label)}: ${p.val}">
+        <div class="bar-col" title="${esc(p.fullLabel)} (UTC): ${p.val} mensajes">
           <span class="bar-num">${p.val}</span>
           <div class="bar-fill" style="height:${pct}%"></div>
           <span class="bar-lbl">${esc(p.label)}</span>
@@ -239,22 +293,39 @@ async function fetchTopics() {
 
 async function fetchConversations() {
   const temaId = document.getElementById("filter-tema").value;
-  const params = new URLSearchParams({ limit: "20", offset: "0" });
+  const params = new URLSearchParams({ limit: "50", offset: "0" });
   if (temaId) params.set("tema_id", temaId);
 
   const res = await fetch(`${HTTP_API_BASE}/monitor/conversations?${params.toString()}`);
   const data = await res.json();
   if (!data.ok) throw new Error(data.error || "Error en /monitor/conversations");
 
-  const rows = data.conversations || [];
-  const tbody = document.getElementById("conversations-body");
+  allConversations = data.conversations || [];
+  renderConversations();
+}
 
-  if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty-msg">No hay conversaciones con ese filtro.</td></tr>`;
+function renderConversations() {
+  const tbody = document.getElementById("conversations-body");
+  const estadoFilter = document.getElementById("filter-estado").value.toLowerCase();
+  const query = document.getElementById("search-conv").value.trim().toLowerCase();
+
+  const filtered = allConversations.filter((c) => {
+    const estado = String(c.estado || "activa").toLowerCase();
+    if (estadoFilter && estado !== estadoFilter) return false;
+    if (query) {
+      const id = String(c.id || c.conversacion_id || "").toLowerCase();
+      const titulo = String(c.titulo || "").toLowerCase();
+      if (!id.includes(query) && !titulo.includes(query)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-msg">No hay conversaciones que coincidan con el filtro.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = rows
+  tbody.innerHTML = filtered
     .map((c) => {
       const id = c.id || c.conversacion_id || "";
       const titulo = c.titulo || id.slice(0, 8);
@@ -277,14 +348,20 @@ async function fetchConversations() {
     .join("");
 }
 
+/* ==========================================================================
+MODAL INSPECTOR DE HILO
+========================================================================== */
 window.openConversation = async function (convId, titulo) {
   const modal = document.getElementById("msg-modal");
   const titleEl = document.getElementById("modal-title");
+  const uuidEl = document.getElementById("modal-conv-id");
   const bodyEl = document.getElementById("modal-messages");
 
+  currentModalConvId = convId;
   titleEl.textContent = titulo || convId;
+  uuidEl.textContent = convId;
   bodyEl.innerHTML = `<p class="empty-msg">Cargando historial...</p>`;
-  modal.showModal();
+  if (!modal.open) modal.showModal();
 
   try {
     const res = await fetch(`${HTTP_API_BASE}/monitor/conversations/${encodeURIComponent(convId)}/messages?limit=50`);
@@ -297,15 +374,19 @@ window.openConversation = async function (convId, titulo) {
     }
 
     bodyEl.innerHTML = msgs
-      .map((m) => `
-        <div class="msg-bubble ${esc(m.rol)}">
-          <div class="msg-meta">
-            <span>${esc((m.rol || "").toUpperCase())} (${esc(m.estado || "completado")})</span>
-            <span>${esc(formatLocal(m.creado_en))}</span>
+      .map((m) => {
+        const isUser = String(m.rol || "").toLowerCase() === "user";
+        const bodyHtml = isUser ? esc(m.contenido) : formatRichText(m.contenido);
+        return `
+          <div class="msg-bubble ${esc(m.rol)}">
+            <div class="msg-meta">
+              <span>${esc((m.rol || "").toUpperCase())} (${esc(m.estado || "completado")})</span>
+              <span>${esc(formatLocal(m.creado_en))}</span>
+            </div>
+            <div class="msg-content">${bodyHtml}</div>
           </div>
-          <div>${esc(m.contenido)}</div>
-        </div>
-      `)
+        `;
+      })
       .join("");
   } catch (err) {
     bodyEl.innerHTML = `<p class="empty-msg">Error al cargar mensajes: ${esc(err.message)}</p>`;
@@ -314,6 +395,13 @@ window.openConversation = async function (convId, titulo) {
 
 async function refreshAll() {
   const syncEl = document.getElementById("last-sync");
+  const refreshBtn = document.getElementById("btn-refresh");
+
+  if (refreshBtn) {
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = "↻ Sincronizando...";
+  }
+
   try {
     await Promise.all([fetchStats(), fetchTopics(), fetchConversations()]);
     const now = new Date().toLocaleTimeString("es-MX", { hour12: false });
@@ -321,9 +409,17 @@ async function refreshAll() {
   } catch (err) {
     syncEl.textContent = `Error API: ${err.message}`;
     pushFeed(`Error REST: ${err.message}`, false);
+  } finally {
+    if (refreshBtn) {
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = "↻ Actualizar";
+    }
   }
 }
 
+/* ==========================================================================
+WEBSOCKET EN TIEMPO REAL
+========================================================================== */
 function connectWebSocket() {
   const badge = document.getElementById("ws-badge");
   const statusText = document.getElementById("ws-status-text");
@@ -350,14 +446,16 @@ function connectWebSocket() {
 
   socket.addEventListener("message", (event) => {
     let label = event.data;
+    let rawCid = "";
     try {
       const parsed = JSON.parse(event.data);
-      const ev = parsed.evento || "actualizacion";
-      const cid = parsed.conversacion_id ? ` | conv: ${String(parsed.conversacion_id).slice(0, 8)}...` : "";
-      label = `Evento: ${ev}${cid}`;
+      const ev = parsed.evento || parsed.type || "actualizacion";
+      rawCid = String(parsed.conversacion_id || parsed.conversation_id || "");
+      const cidText = rawCid ? ` | conv: ${rawCid.slice(0, 8)}...` : "";
+      label = `Evento: ${ev}${cidText}`;
     } catch (_) {}
 
-    pushFeed(label, true);
+    pushFeed(label, true, rawCid);
 
     clearTimeout(refreshDebounce);
     refreshDebounce = setTimeout(() => {
@@ -378,17 +476,39 @@ function connectWebSocket() {
   });
 }
 
+/* ==========================================================================
+EVENTOS DE INTERFAZ
+========================================================================== */
 document.getElementById("btn-refresh").addEventListener("click", refreshAll);
 document.getElementById("btn-apply-filter").addEventListener("click", fetchConversations);
 document.getElementById("filter-tema").addEventListener("change", fetchConversations);
+document.getElementById("filter-estado").addEventListener("change", renderConversations);
+document.getElementById("search-conv").addEventListener("input", renderConversations);
+
 document.getElementById("btn-clear-feed").addEventListener("click", () => {
   document.getElementById("ws-feed").innerHTML = `<li class="feed-item info">Feed limpiado. Esperando nuevos eventos...</li>`;
 });
+
+const modalEl = document.getElementById("msg-modal");
 document.getElementById("btn-close-modal").addEventListener("click", () => {
-  document.getElementById("msg-modal").close();
+  modalEl.close();
 });
 
-// Delegación de eventos: evita interpolar títulos en un onclick inline.
+modalEl.addEventListener("click", (event) => {
+  if (event.target === modalEl) modalEl.close();
+});
+
+document.getElementById("btn-copy-id").addEventListener("click", async (event) => {
+  if (!currentModalConvId) return;
+  const btn = event.currentTarget;
+  try {
+    await navigator.clipboard.writeText(currentModalConvId);
+    const original = btn.textContent;
+    btn.textContent = "✓ Copiado";
+    setTimeout(() => { btn.textContent = original; }, 1400);
+  } catch (_) {}
+});
+
 document.getElementById("conversations-body").addEventListener("click", (event) => {
   const btn = event.target.closest("button[data-conv-id]");
   if (!btn) return;

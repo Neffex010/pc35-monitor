@@ -1,5 +1,5 @@
-const HTTP_API_BASE = "[https://dns1duwbgc.execute-api.us-east-1.amazonaws.com](https://dns1duwbgc.execute-api.us-east-1.amazonaws.com)";
-const WS_URL = "wss://[26ko2hchu5.execute-api.us-east-1.amazonaws.com/prod](https://26ko2hchu5.execute-api.us-east-1.amazonaws.com/prod)";
+const HTTP_API_BASE = "https://dns1duwbgc.execute-api.us-east-1.amazonaws.com";
+const WS_URL = "wss://26ko2hchu5.execute-api.us-east-1.amazonaws.com/prod";
 
 const KPI_COLORS = ["bg-yellow", "bg-cyan", "bg-lime", "bg-pink", "bg-orange"];
 const THEME_STORAGE_KEY = "pc35-theme";
@@ -11,6 +11,9 @@ let refreshDebounce = null;
 let allConversations = [];
 let currentModalConvId = "";
 
+/* ==========================================================================
+TEMA CLARO / OSCURO / AUTOMÁTICO
+========================================================================== */
 const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 const themeBtn = document.getElementById("btn-theme");
 const metaThemeColor = document.getElementById("meta-theme-color");
@@ -78,6 +81,9 @@ function cycleTheme() {
   applyTheme(next);
 }
 
+/* ==========================================================================
+UTILIDADES DE FORMATO Y SANITIZACIÓN
+========================================================================== */
 function esc(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -152,6 +158,9 @@ function renderCodeBlock(segment) {
   return `<pre class="msg-code"><span class="msg-code-lang">${lang}</span><code>${code}</code></pre>`;
 }
 
+/* ==========================================================================
+FEED WEBSOCKET EN VIVO (CLICABLE)
+========================================================================== */
 function pushFeed(text, isLive = false, convId = "") {
   const feed = document.getElementById("ws-feed");
   const placeholder = feed.querySelector(".info");
@@ -178,6 +187,9 @@ function pushFeed(text, isLive = false, convId = "") {
   }
 }
 
+/* ==========================================================================
+MÉTRICAS, GRÁFICAS Y TABLA DE CONVERSACIONES
+========================================================================== */
 async function fetchStats() {
   const res = await fetch(`${HTTP_API_BASE}/monitor/stats`);
   const data = await res.json();
@@ -336,6 +348,9 @@ function renderConversations() {
     .join("");
 }
 
+/* ==========================================================================
+MODAL INSPECTOR DE HILO
+========================================================================== */
 window.openConversation = async function (convId, titulo) {
   const modal = document.getElementById("msg-modal");
   const titleEl = document.getElementById("modal-title");
@@ -408,6 +423,9 @@ async function refreshAll() {
   }
 }
 
+/* ==========================================================================
+WEBSOCKET EN TIEMPO REAL
+========================================================================== */
 function connectWebSocket() {
   const badge = document.getElementById("ws-badge");
   const statusText = document.getElementById("ws-status-text");
@@ -478,6 +496,9 @@ function connectWebSocket() {
   });
 }
 
+/* ==========================================================================
+EVENTOS DE INTERFAZ
+========================================================================== */
 document.getElementById("btn-refresh").addEventListener("click", refreshAll);
 document.getElementById("btn-apply-filter").addEventListener("click", fetchConversations);
 document.getElementById("filter-tema").addEventListener("change", fetchConversations);

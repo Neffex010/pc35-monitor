@@ -1,5 +1,5 @@
-const HTTP_API_BASE = "https://dns1duwbgc.execute-api.us-east-1.amazonaws.com";
-const WS_URL = "wss://26ko2hchu5.execute-api.us-east-1.amazonaws.com/prod";
+const HTTP_API_BASE = "[https://dns1duwbgc.execute-api.us-east-1.amazonaws.com](https://dns1duwbgc.execute-api.us-east-1.amazonaws.com)";
+const WS_URL = "wss://[26ko2hchu5.execute-api.us-east-1.amazonaws.com/prod](https://26ko2hchu5.execute-api.us-east-1.amazonaws.com/prod)";
 
 const KPI_COLORS = ["bg-yellow", "bg-cyan", "bg-lime", "bg-pink", "bg-orange"];
 const THEME_STORAGE_KEY = "pc35-theme";
@@ -11,9 +11,6 @@ let refreshDebounce = null;
 let allConversations = [];
 let currentModalConvId = "";
 
-/* ==========================================================================
-TEMA CLARO / OSCURO / AUTOMÁTICO
-========================================================================== */
 const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 const themeBtn = document.getElementById("btn-theme");
 const metaThemeColor = document.getElementById("meta-theme-color");
@@ -81,9 +78,6 @@ function cycleTheme() {
   applyTheme(next);
 }
 
-/* ==========================================================================
-UTILIDADES DE FORMATO Y SANITIZACIÓN
-========================================================================== */
 function esc(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -158,9 +152,6 @@ function renderCodeBlock(segment) {
   return `<pre class="msg-code"><span class="msg-code-lang">${lang}</span><code>${code}</code></pre>`;
 }
 
-/* ==========================================================================
-FEED WEBSOCKET EN VIVO (CLICABLE)
-========================================================================== */
 function pushFeed(text, isLive = false, convId = "") {
   const feed = document.getElementById("ws-feed");
   const placeholder = feed.querySelector(".info");
@@ -187,9 +178,6 @@ function pushFeed(text, isLive = false, convId = "") {
   }
 }
 
-/* ==========================================================================
-MÉTRICAS, GRÁFICAS Y TABLA DE CONVERSACIONES
-========================================================================== */
 async function fetchStats() {
   const res = await fetch(`${HTTP_API_BASE}/monitor/stats`);
   const data = await res.json();
@@ -348,9 +336,6 @@ function renderConversations() {
     .join("");
 }
 
-/* ==========================================================================
-MODAL INSPECTOR DE HILO
-========================================================================== */
 window.openConversation = async function (convId, titulo) {
   const modal = document.getElementById("msg-modal");
   const titleEl = document.getElementById("modal-title");
@@ -366,6 +351,12 @@ window.openConversation = async function (convId, titulo) {
   try {
     const res = await fetch(`${HTTP_API_BASE}/monitor/conversations/${encodeURIComponent(convId)}/messages?limit=50`);
     const data = await res.json();
+
+    if (res.status === 404 || data.ok === false) {
+      bodyEl.innerHTML = `<p class="empty-msg">Esta conversación fue eliminada permanentemente de la base de datos.</p>`;
+      return;
+    }
+
     const msgs = data.messages || [];
 
     if (!msgs.length) {
@@ -417,9 +408,6 @@ async function refreshAll() {
   }
 }
 
-/* ==========================================================================
-WEBSOCKET EN TIEMPO REAL
-========================================================================== */
 function connectWebSocket() {
   const badge = document.getElementById("ws-badge");
   const statusText = document.getElementById("ws-status-text");
@@ -447,15 +435,29 @@ function connectWebSocket() {
   socket.addEventListener("message", (event) => {
     let label = event.data;
     let rawCid = "";
+    let isDeletedEvent = false;
     try {
       const parsed = JSON.parse(event.data);
-      const ev = parsed.evento || parsed.type || "actualizacion";
+      const ev = String(parsed.evento || parsed.type || "actualizacion");
+      isDeletedEvent = ev.toLowerCase() === "conversacion_eliminada";
       rawCid = String(parsed.conversacion_id || parsed.conversation_id || "");
       const cidText = rawCid ? ` | conv: ${rawCid.slice(0, 8)}...` : "";
       label = `Evento: ${ev}${cidText}`;
     } catch (_) {}
 
-    pushFeed(label, true, rawCid);
+    if (isDeletedEvent && rawCid) {
+      allConversations = allConversations.filter(
+        (c) => String(c.id || c.conversacion_id || "") !== rawCid
+      );
+      renderConversations();
+
+      const modal = document.getElementById("msg-modal");
+      if (modal && modal.open && String(currentModalConvId) === rawCid) {
+        modal.close();
+      }
+    }
+
+    pushFeed(label, true, isDeletedEvent ? "" : rawCid);
 
     clearTimeout(refreshDebounce);
     refreshDebounce = setTimeout(() => {
@@ -476,9 +478,6 @@ function connectWebSocket() {
   });
 }
 
-/* ==========================================================================
-EVENTOS DE INTERFAZ
-========================================================================== */
 document.getElementById("btn-refresh").addEventListener("click", refreshAll);
 document.getElementById("btn-apply-filter").addEventListener("click", fetchConversations);
 document.getElementById("filter-tema").addEventListener("change", fetchConversations);

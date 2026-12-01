@@ -818,3 +818,103 @@ FOOTER
 .ws-badge-flash { animation: badge-flash 0.55s ease; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes badge-flash { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.06); filter: brightness(1.15); } }
+/* MONITOR LOCK */
+.lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(17, 17, 17, 0.88);
+  backdrop-filter: blur(8px);
+}
+.lock-overlay.is-hidden { display: none; }
+.lock-card {
+  width: min(390px, 100%);
+  padding: 22px;
+  background: var(--panel, #fffdf7);
+  color: var(--ink, #111111);
+  border: 3px solid var(--line, #111111);
+  box-shadow: 7px 7px 0 var(--line, #111111);
+}
+.lock-card.is-shake { animation: lock-shake 0.32s ease; }
+.lock-badge {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 2px 8px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: #fde047;
+  color: #111111;
+  border: 2px solid #111111;
+}
+.lock-title {
+  margin: 0 0 6px;
+  font-size: 1.2rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.lock-sub {
+  margin: 0 0 16px;
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+.lock-field {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.lock-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.9rem;
+  background: var(--bg, #ffffff);
+  color: var(--ink, #111111);
+  border: 2.5px solid var(--line, #111111);
+  outline: none;
+}
+.lock-input:focus { box-shadow: 3px 3px 0 var(--line, #111111); }
+.lock-eye {
+  padding: 0 11px;
+  font-weight: 800;
+  background: var(--bg, #ffffff);
+  color: var(--ink, #111111);
+  border: 2.5px solid var(--line, #111111);
+  cursor: pointer;
+}
+.lock-err {
+  min-height: 18px;
+  margin: 0 0 10px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #dc2626;
+}
+.lock-submit {
+  width: 100%;
+  padding: 10px 14px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.85rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: #bef264;
+  color: #111111;
+  border: 2.5px solid var(--line, #111111);
+  box-shadow: 4px 4px 0 var(--line, #111111);
+  cursor: pointer;
+}
+.lock-submit:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--line, #111111); }
+.lock-submit:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--line, #111111); }
+@keyframes lock-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-7px); }
+  40%, 80% { transform: translateX(7px); }
+}
+/* END MONITOR LOCK */

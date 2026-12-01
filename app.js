@@ -705,3 +705,84 @@ applyTheme(getStoredTheme());
 initSoundControls();
 refreshAll();
 connectWebSocket();
+/* MONITOR LOCK */
+(function () {
+  const LOCK_HASH = "d78f8f50b72c5185792361e9c50b5acd8e28dc574c23db22abe5a3f9e4652a00";
+  const LOCK_KEY = "pc35-monitor-auth";
+
+  async function sha256Hex(text) {
+    const data = new TextEncoder().encode(text);
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  const overlay = document.createElement("div");
+  overlay.id = "monitorLockOverlay";
+  overlay.className = "lock-overlay is-hidden";
+  overlay.innerHTML = `
+    <form class="lock-card" id="monitorLockForm" autocomplete="off">
+      <span class="lock-badge">TELEMETRÍA RESTRINGIDA</span>
+      <h2 class="lock-title">PC 3.5 // MONITOR</h2>
+      <p class="lock-sub">Ingresa la clave de administrador para visualizar los hilos y eventos en vivo.</p>
+      <div class="lock-field">
+        <input id="monitorLockInput" class="lock-input" type="password" placeholder="Contraseña..." required />
+        <button id="monitorLockEye" class="lock-eye" type="button" title="Mostrar/ocultar">\u{1F441}</button>
+      </div>
+      <div id="monitorLockErr" class="lock-err"></div>
+      <button class="lock-submit" type="submit">DESBLOQUEAR PANEL →</button>
+    </form>
+  `;
+  document.body.appendChild(overlay);
+
+  const form = document.getElementById("monitorLockForm");
+  const input = document.getElementById("monitorLockInput");
+  const eye = document.getElementById("monitorLockEye");
+  const errEl = document.getElementById("monitorLockErr");
+
+  function openLock() {
+    sessionStorage.removeItem(LOCK_KEY);
+    errEl.textContent = "";
+    input.value = "";
+    overlay.classList.remove("is-hidden");
+    setTimeout(() => input.focus(), 30);
+  }
+
+  eye.addEventListener("click", () => {
+    input.type = input.type === "password" ? "text" : "password";
+    input.focus();
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const enteredHash = await sha256Hex(input.value);
+    if (enteredHash === LOCK_HASH) {
+      sessionStorage.setItem(LOCK_KEY, LOCK_HASH);
+      overlay.classList.add("is-hidden");
+      input.value = "";
+      errEl.textContent = "";
+      if (typeof playEventSound === "function") playEventSound("conversacion_creada");
+    } else {
+      errEl.textContent = "ACCESO DENEGADO // CLAVE INCORRECTA";
+      input.value = "";
+      input.focus();
+      form.classList.remove("is-shake");
+      void form.offsetWidth;
+      form.classList.add("is-shake");
+      if (typeof playEventSound === "function") playEventSound("conversacion_eliminada");
+    }
+  });
+
+  const refBtn = document.getElementById("btn-refresh");
+  if (refBtn && refBtn.parentElement && !document.getElementById("btn-lock")) {
+    const lockBtn = document.createElement("button");
+    lockBtn.id = "btn-lock";
+    lockBtn.type = "button";
+    lockBtn.className = refBtn.className || "btn-brutal";
+    lockBtn.textContent = "\u{1F512} Bloquear";
+    lockBtn.addEventListener("click", openLock);
+    refBtn.parentElement.insertBefore(lockBtn, refBtn);
+  }
+
+  if (sessionStorage.getItem(LOCK_KEY) !== LOCK_HASH) openLock();
+})();
+/* END MONITOR LOCK */

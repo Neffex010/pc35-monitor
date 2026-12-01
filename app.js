@@ -786,3 +786,62 @@ connectWebSocket();
   if (sessionStorage.getItem(LOCK_KEY) !== LOCK_HASH) openLock();
 })();
 /* END MONITOR LOCK */
+/* LIVE MODAL SYNC */
+(function () {
+  if (typeof notifyLiveEvent !== "function" || typeof openConversation !== "function") return;
+
+  let syncTimer = null;
+  const origNotify = notifyLiveEvent;
+
+  function pulseModalBadge() {
+    const tag = document.querySelector("#convModal .badge, .modal-card .badge, [id*='modal'] .badge");
+    if (!tag) return;
+    if (!tag.dataset.origLabel) tag.dataset.origLabel = tag.textContent.trim();
+    tag.textContent = "INSPECTOR DE HILO · EN VIVO";
+    clearTimeout(tag._livePulse);
+    tag._livePulse = setTimeout(() => {
+      tag.textContent = tag.dataset.origLabel || "INSPECTOR DE HILO";
+    }, 1800);
+  }
+
+  function scrollModalToBottom() {
+    const modal = document.querySelector("#convModal, .modal-backdrop:not(.d-none):not(.is-hidden), [role='dialog']");
+    if (!modal) return;
+    for (const el of modal.querySelectorAll("*")) {
+      if (el.scrollHeight > el.clientHeight + 20) {
+        el.scrollTop = el.scrollHeight;
+      }
+    }
+  }
+
+  window.notifyLiveEvent = notifyLiveEvent = function (evName, rawCid, isDeletedEvent) {
+    origNotify(evName, rawCid, isDeletedEvent);
+
+    if (typeof currentModalConvId === "undefined" || !currentModalConvId) return;
+
+    if (isDeletedEvent && rawCid === currentModalConvId) {
+      const closeBtn = document.querySelector("#btnCloseModal, #modalClose, [data-close-modal], .modal-card button:last-of-type");
+      if (closeBtn) closeBtn.click();
+      return;
+    }
+
+    if (!rawCid || rawCid === currentModalConvId) {
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(async () => {
+        if (!currentModalConvId) return;
+        const activeId = currentModalConvId;
+        const found = Array.isArray(allConversations)
+          ? allConversations.find((c) => (c.id || c.conversacion_id) === activeId)
+          : null;
+        const title = found
+          ? found.titulo
+          : (document.querySelector("#modalTitle, #convModalTitle")?.textContent || `Hilo ${activeId.slice(0, 8)}...`);
+
+        pulseModalBadge();
+        await Promise.resolve(openConversation(activeId, title));
+        requestAnimationFrame(() => setTimeout(scrollModalToBottom, 60));
+      }, 260);
+    }
+  };
+})();
+/* END LIVE MODAL SYNC */

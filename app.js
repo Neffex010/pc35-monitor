@@ -9,7 +9,155 @@ let socket = null;
 let heartbeatTimer = null;
 let refreshDebounce = null;
 let allConversations = [];
+function esc(str) {
+  return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
 let currentModalConvId = "";
+const SOUND_STORAGE_KEY = "pc35-monitor-sound";
+const BASE_DOCUMENT_TITLE = document.title || "PC 3.5 // Monitor";
+let audioCtx = null;
+let unreadEventsCount = 0;
+
+function isSoundEnabled() {
+  try { return localStorage.getItem(SOUND_STORAGE_KEY) !== "off"; } catch (_) { return true; }
+}
+
+function setSoundEnabled(enabled) {
+  try { localStorage.setItem(SOUND_STORAGE_KEY, enabled ? "on" : "off"); } catch (_) {}
+}
+
+function unlockAudioContext() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+
+function playToneSequence(notes) {
+  const ctx = unlockAudioContext();
+  if (!ctx || ctx.state !== "running") return;
+  const now = ctx.currentTime;
+  notes.forEach(({ freq, offset, duration, type = "sine", gain = 0.08 }) => {
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now + offset);
+    amp.gain.setValueAtTime(0.0001, now + offset);
+    amp.gain.exponentialRampToValueAtTime(gain, now + offset + 0.015);
+    amp.gain.exponentialRampToValueAtTime(0.0001, now + offset + duration);
+    osc.connect(amp);
+    amp.connect(ctx.destination);
+    osc.start(now + offset);
+    osc.stop(now + offset + duration + 0.02);
+  });
+}
+
+function playEventSound(evName) {
+  if (!isSoundEnabled()) return;
+  const ev = String(evName || "").toLowerCase();
+  if (ev === "conversacion_creada") {
+    playToneSequence([
+      { freq: 523.25, offset: 0, duration: 0.11, type: "triangle", gain: 0.09 },
+      { freq: 659.25, offset: 0.1, duration: 0.16, type: "triangle", gain: 0.09 }
+    ]);
+  } else if (ev === "conversacion_eliminada") {
+    playToneSequence([
+      { freq: 440.0, offset: 0, duration: 0.11, type: "sawtooth", gain: 0.06 },
+      { freq: 311.13, offset: 0.1, duration: 0.18, type: "sawtooth", gain: 0.06 }
+    ]);
+  } else {
+    playToneSequence([{ freq: 783.99, offset: 0, duration: 0.13, type: "sine", gain: 0.08 }]);
+  }
+}
+
+function showLiveToast(evName, rawCid, isDeletedEvent) {
+  let box = document.getElementById("ws-toast-container");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "ws-toast-container";
+    box.className = "ws-toast-container";
+    document.body.appendChild(box);
+  }
+  const ev = String(evName || "").toLowerCase();
+  const map = {
+    conversacion_creada: ["toast-created", "NUEVO HILO CREADO"],
+    conversacion_eliminada: ["toast-deleted", "HILO ELIMINADO"],
+    mensaje_usuario: ["toast-prompt", "NUEVO PROMPT"],
+    respuesta_generada: ["toast-reply", "RESPUESTA IA"]
+  };
+  const [variant, title] = map[ev] || ["toast-default", evName.toUpperCase()];
+  const now = new Date().toLocaleTimeString("es-MX", { hour12: false });
+  const shortId = rawCid ? `ID: ${rawCid.slice(0, 8)}...` : "Evento en tiempo real";
+  const clickable = Boolean(rawCid && !isDeletedEvent);
+
+  const toast = document.createElement("div");
+  toast.className = `ws-toast ${variant} ${clickable ? "clickable" : ""}`.trim();
+  toast.innerHTML = `<div class="ws-toast-head"><span>${esc(title)}</span><span>${esc(now)} <button type="button" class="ws-toast-close">×</button></span></div><div class="ws-toast-body">${esc(shortId)}${clickable ? " · Ver ↗" : ""}</div>`;
+
+  const close = () => { toast.classList.add("is-leaving"); setTimeout(() => toast.remove(), 180); };
+  toast.querySelector(".ws-toast-close").addEventListener("click", (e) => { e.stopPropagation(); close(); });
+  if (clickable) {
+    toast.addEventListener("click", () => {
+      // 2. Protección contra ReferenceError si las variables no están en el ámbito global
+      if (typeof allConversations !== "undefined" && typeof openConversation === "function") {
+        const found = allConversations.find((c) => (c.id || c.conversacion_id) === rawCid);
+        openConversation(rawCid, found ? found.titulo : `Hilo ${rawCid.slice(0, 8)}...`);
+      }
+      close();
+    });
+  }
+  box.prepend(toast);
+  while (box.children.length > 4) box.removeChild(box.lastChild);
+  setTimeout(close, 4500);
+}
+
+function notifyLiveEvent(evName, rawCid, isDeletedEvent) {
+  playEventSound(evName);
+  showLiveToast(evName, rawCid, isDeletedEvent);
+  const badge = document.getElementById("ws-badge");
+  if (badge) {
+    badge.classList.remove("ws-badge-flash");
+    void badge.offsetWidth;
+    badge.classList.add("ws-badge-flash");
+  }
+  if (document.hidden) {
+    unreadEventsCount += 1;
+    document.title = `(${unreadEventsCount}) ${BASE_DOCUMENT_TITLE}`;
+  }
+}
+
+function initSoundControls() {
+  const btn = document.getElementById("btn-refresh");
+  if (btn && btn.parentElement && !document.getElementById("btn-sound")) {
+    const sBtn = document.createElement("button");
+    sBtn.id = "btn-sound";
+    sBtn.type = "button";
+    sBtn.className = btn.className || "btn-brutal";
+    const sync = () => { sBtn.textContent = isSoundEnabled() ? "🔊 Sonido: ON" : "🔇 Sonido: OFF"; };
+    sBtn.addEventListener("click", () => {
+      const next = !isSoundEnabled();
+      setSoundEnabled(next);
+      sync();
+      if (next) { unlockAudioContext(); playEventSound("conversacion_creada"); }
+    });
+    sync();
+    btn.parentElement.insertBefore(sBtn, btn);
+  }
+  const unlock = () => {
+    if (isSoundEnabled()) unlockAudioContext();
+    document.removeEventListener("pointerdown", unlock);
+    document.removeEventListener("keydown", unlock);
+  };
+  document.addEventListener("pointerdown", unlock, { passive: true });
+  document.addEventListener("keydown", unlock, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && unreadEventsCount > 0) {
+      unreadEventsCount = 0;
+      document.title = BASE_DOCUMENT_TITLE;
+    }
+  });
+};
 
 /* ==========================================================================
 TEMA CLARO / OSCURO / AUTOMÁTICO
@@ -456,7 +604,7 @@ function connectWebSocket() {
     let isDeletedEvent = false;
     try {
       const parsed = JSON.parse(event.data);
-      const ev = String(parsed.evento || parsed.type || "actualizacion");
+      const ev = String(parsed.evento || parsed.type || "actualizacion"); window.__lastWsEv = ev;
       isDeletedEvent = ev.toLowerCase() === "conversacion_eliminada";
       rawCid = String(parsed.conversacion_id || parsed.conversation_id || "");
       const cidText = rawCid ? ` | conv: ${rawCid.slice(0, 8)}...` : "";
@@ -475,7 +623,7 @@ function connectWebSocket() {
       }
     }
 
-    pushFeed(label, true, isDeletedEvent ? "" : rawCid);
+    pushFeed(label, true, isDeletedEvent ? "" : rawCid); notifyLiveEvent(window.__lastWsEv || "actualizacion", rawCid, isDeletedEvent);
 
     clearTimeout(refreshDebounce);
     refreshDebounce = setTimeout(() => {
@@ -554,5 +702,6 @@ if (typeof systemDarkQuery.addEventListener === "function") {
 }
 
 applyTheme(getStoredTheme());
+initSoundControls();
 refreshAll();
 connectWebSocket();
